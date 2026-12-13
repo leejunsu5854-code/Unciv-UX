@@ -8,7 +8,7 @@ Version 0.0.2 (10002) introduces the updater. The original 0.0.1 artifact has no
 - Package ID, higher versionCode, versionName, file size, SHA-256, and signing certificate matching the installed app are required before opening Android's package installer via FileProvider. Android performs its own signature validation. The one-time unknown-app installation permission may be required. Saves remain in app-specific storage; user must save before install.
 - HTTPS only, fixed repository and trusted GitHub redirect hosts. No private credentials or gameplay data transmitted. The provider is non-exported and exposes only the update cache directory via temporary URI grants.
 
-## Acceptance tests (not yet executed on a device)
+## Acceptance test plan
 1. Install the verified 0.0.2 signed APK beside official Unciv; verify startup and save a game.
 2. Reopen with no newer release and with network disabled; no disruptive popup.
 3. Bump to 0.0.3 / 10003 and publish; reopen 0.0.2, choose Later, reopen, then download. Test cancel, permission denied, and successful install.
@@ -17,3 +17,10 @@ Version 0.0.2 (10002) introduces the updater. The original 0.0.1 artifact has no
 6. Test phone/tablet layouts, Android installer behavior and TV if supported. CI success is not a device test.
 
 Do not manually launch inherited upstream Deploy. No original game rules are modified.
+
+## Baseline acceptance result — 2026-12-14 (KST)
+
+- 0.0.2 / 10002: signed build and Releases publication succeeded (Actions run 49084910323); user confirmed actual APK installation, launch and creation of a saved game.
+- 0.0.3 / 10003: version-only bump at `7b1e99f`; signed build and automatic Releases publication succeeded (Actions run 49128875701).
+- User confirmed successful in-app update from 0.0.2 to 0.0.3 and successful loading of the existing saved game. The initial distribution and in-place upgrade baseline is accepted.
+- Other acceptance cases remain unverified: side-by-side official app, settings/mod preservation, offline behavior, Later/cancel/permission denial, malformed metadata and negative signature/hash tests, device/layout matrix. Do not interpret baseline acceptance as full security or regression coverage.
