@@ -8,6 +8,9 @@ plugins {
     id("com.android.application")
 }
 
+// Keep the upstream Kotlin/resource namespace; only the installed app identity is fork-specific.
+val uxApplicationId = "com.unciv.ux"
+
 android {
     compileSdk = 37
     sourceSets {
@@ -28,7 +31,7 @@ android {
     }
     defaultConfig {
         namespace = BuildConfig.identifier
-        applicationId = BuildConfig.identifier
+        applicationId = uxApplicationId
         minSdk = 21
         targetSdk = 36
         versionCode = BuildConfig.appCodeNumber
@@ -141,7 +144,7 @@ tasks.register<Exec>("run") {
     val path = getSdkPath()
     val adb = "$path/platform-tools/adb"
 
-    commandLine(adb, "shell", "am", "start", "-n", "com.unciv.app/AndroidLauncher")
+    commandLine(adb, "shell", "am", "start", "-n", "$uxApplicationId/com.unciv.app.AndroidLauncher")
 }
 
 dependencies {
