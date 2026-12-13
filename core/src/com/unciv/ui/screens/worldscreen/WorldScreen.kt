@@ -103,8 +103,7 @@ import kotlin.concurrent.timer
  *  # RIGHT
  *  -   [StatusButtons] contains [NextTurnButton], [AutoPlayStatusButton], [MultiplayerStatusButton], [SmallUnitButton] (Skip/Cycle):
  *      dynamically switches to vertical to avoid collision with TechPolicyDiplomacyButtons
- *  -   [NotificationsScroll]: Z-order **below** all other elements, can extend the whole right side,
- *      but tries to ensure the entire content can be scrolled between StatusButtons and TileInfoTable/Minimap.
+ *  -   [NotificationsScroll]: Clipped to the space between StatusButtons and TileInfoTable/Minimap.
  *  -   [TileInfoTable]: just above the Minimap
  *  -   [MinimapHolder] contains the actual [Minimap] and the five [MapOverlayToggleButton]s
  *  -   [ZoomButtonPair]: optional, just to the left of MinimapHolder
@@ -207,7 +206,7 @@ class WorldScreen(
 
         stage.addActor(mapHolder)
         stage.scrollFocus = mapHolder
-        stage.addActor(notificationsScroll)  // very low in z-order, so we're free to let it extend _below_ tile info and minimap if we want
+        stage.addActor(notificationsScroll)  // clipped to its own viewport
         stage.addActor(tutorialTaskTable)    // behind topBar!
         stage.addActor(topBar)
         stage.addActor(statusButtons)
