@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 open class AndroidLauncher : AndroidApplication() {
 
     private var game: AndroidGame? = null
+    private var uxUpdater: UxUpdater? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,6 +77,7 @@ open class AndroidLauncher : AndroidApplication() {
         game!!.setDeepLinkedGame(intent)
         game!!.addScreenObscuredListener()
         processPossibleFriendDeepLink(intent)
+        uxUpdater = UxUpdater(this)
     }
 
     private fun insetsListener(view: View, insets: WindowInsetsCompat): WindowInsetsCompat {
@@ -126,6 +128,7 @@ open class AndroidLauncher : AndroidApplication() {
     }
 
     override fun onPause() {
+        uxUpdater?.onPause()
         val game = this.game!!
         if (game.isInitializedProxy()
                 && game.gameInfo != null
@@ -156,6 +159,13 @@ open class AndroidLauncher : AndroidApplication() {
                cancel should not be enough of a reason for the game to crash! */
         }
         super.onResume()
+        uxUpdater?.onResume()
+    }
+
+    override fun onDestroy() {
+        uxUpdater?.onDestroy()
+        uxUpdater = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent?) {
