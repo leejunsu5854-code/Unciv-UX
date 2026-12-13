@@ -4,7 +4,7 @@
 
 - Android application ID: com.unciv.ux (never change after the first real installation).
 - Android namespace: com.unciv.app (upstream, retained).
-- Android versionName: 0.0.2; versionCode: 10002.
+- Android versionName: 0.0.3; versionCode: 10003 (baseline accepted 2026-12-14 KST).
 - Upstream game version remains 5.0.6 / code 1291 independently.
 - Source of fork versions: buildSrc/src/main/kotlin/BuildConfig.kt (uxVersionName, uxVersionCode).
 - Increment uxVersionCode for each distributed update; never reuse a distributed code or overwrite a published release. Version name is human-readable; Android update ordering uses the code. Release publication must enforce monotonicity before enabling automatic updates.
@@ -45,4 +45,4 @@ Create a long-lived private key outside the Git repository. Keep an encrypted ba
 - Signed workflow runs on master when BuildConfig.kt changes, or manually with an optional publish checkbox. It uses the official Android SDK apksigner and does not give the signing password to Gradle. Temporary private key files are deleted on exit.
 - Signing secrets must only be available to trusted code on master; review changes to workflows and build scripts, protect the branch where practical, and never expose signing secrets to pull requests.
 - Verified signed artifacts are published to a unique GitHub Release tag ux-v<versionCode> when publish is enabled (automatic for version-file changes). Existing release codes and tags cannot be reused. update.json carries package, version, certificate fingerprint, APK size and SHA-256. Do not run the inherited upstream Deploy workflow for Unciv-UX.
-- First real installation and in-place upgrade test are still required. Debug CI passed at 5b3a5b8 and signed APK #3 passed at a711599 (run 49084227825). Version 0.0.2 adds update support; verify CI and installation before calling it complete.
+- Initial signed build passed at a711599 (run 49084227825). Signed build and Releases publication passed for 0.0.2 (run 49084910323) and 0.0.3 (run 49128875701). User confirmed initial installation, in-app upgrade and existing save loading on 2026-12-14 KST. See UX_ANDROID_UPDATES.md for remaining unverified cases.
