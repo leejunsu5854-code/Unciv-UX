@@ -256,7 +256,7 @@
 
 ## 13. 진행 현황
 
-### UX-1 / v0.0.4 (10004)
+### UX-1 / v0.0.4 (10004) – v0.0.6 (10006)
 
 - W03: 알림 ScrollPane의 실제 표시·터치 영역을 상단 상태 버튼과 하단 정보/미니맵 사이로 제한했다. 기존 분류, 클릭 이동, 가로 숨김 및 알림 개요는 유지한다. 공간이 벨보다 작은 경우 벨을 숨기며 기존 제국 개요의 알림 탭을 사용한다.
 - W04: 자신의 도시 이름표 바로 아래에 보이는 군사·민간 지상 유닛별 터치 버튼을 추가했다. 기존 도시 진입, 이동 및 공중 유닛 흐름을 보존한다. 버튼은 선택만 수행하며 이동 명령을 발행하지 않는다.
@@ -271,3 +271,9 @@
 - 실제 기기 검증 완료: 0개.
 
 기준 작성: 2026-12-13.
+
+### v0.0.6 follow-up
+
+- User confirmed direct ground-unit selection works, but old map flags and banner selectors overlap. Move the selector to the defence badge's left (military) and right (civilian) above the nameplate, suppress matching map flags and redundant ground-unit overlay buttons, keep original city/air/foreign unit behavior. Keep selected unit highlight. Re-test visual overlap and both unit types together; actual device verification pending.
+- Confirmed original TileMap.placeUnitNearTile searches nearby valid tiles when the target city cannot accept the unit. UnitMovement.getCannotMoveToReason allows own military + civilian to coexist; exact reported spawn circumstances are not known. No rules changed.
+- Updater: eliminate the duplicate app-level confirmation after verified download; system install/scan/reopen still controlled by Android. First test is on a subsequent update from 0.0.6. No further roadmap features included.
