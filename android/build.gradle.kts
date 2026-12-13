@@ -12,7 +12,8 @@ plugins {
 val uxApplicationId = "com.unciv.ux"
 
 android {
-    compileSdk = 37
+    // Use the SDK available on CI; revisit when API 37 is available.
+    compileSdk = 36
     sourceSets {
         getByName("main").apply {
             manifest.srcFile("AndroidManifest.xml")
