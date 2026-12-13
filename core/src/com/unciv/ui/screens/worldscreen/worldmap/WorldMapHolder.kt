@@ -560,7 +560,10 @@ class WorldMapHolder(
             .mapNotNull { it.tryGetMapUnitView() }
         
         if (tileView.isCityCenter() || visibleOwnedUnits.any { it.isAirUnit() }) {
-            unitList.addAll(visibleOwnedUnits)
+            val group = tileGroups[tileView]
+            // Ground units in our own city already have dedicated banner buttons.
+            // Keep the original overlay for air units, foreign cities and other tiles.
+            unitList.addAll(visibleOwnedUnits.filterNot { group != null && CityButton.usesGarrisonSelector(group, it) })
         }
 
         for (unitView in unitList) {
