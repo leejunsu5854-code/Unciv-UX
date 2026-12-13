@@ -4,7 +4,7 @@
 
 - Android application ID: com.unciv.ux (never change after the first real installation).
 - Android namespace: com.unciv.app (upstream, retained).
-- Android versionName: 0.0.1; versionCode: 10001.
+- Android versionName: 0.0.2; versionCode: 10002.
 - Upstream game version remains 5.0.6 / code 1291 independently.
 - Source of fork versions: buildSrc/src/main/kotlin/BuildConfig.kt (uxVersionName, uxVersionCode).
 - Increment uxVersionCode for each distributed update; never reuse a distributed code or overwrite a published release. Version name is human-readable; Android update ordering uses the code. Release publication must enforce monotonicity before enabling automatic updates.
@@ -42,7 +42,7 @@ Create a long-lived private key outside the Git repository. Keep an encrypted ba
 ## Release workflow boundaries
 
 - Development workflow remains independent of private signing keys. Its debug-signed APK is not a real release and must not be used for long-term saves or updating a release.
-- Signed workflow is manual for now. It uses the official Android SDK apksigner and does not give the signing password to Gradle. Temporary private key files are deleted on exit.
+- Signed workflow runs on master when BuildConfig.kt changes, or manually with an optional publish checkbox. It uses the official Android SDK apksigner and does not give the signing password to Gradle. Temporary private key files are deleted on exit.
 - Signing secrets must only be available to trusted code on master; review changes to workflows and build scripts, protect the branch where practical, and never expose signing secrets to pull requests.
-- No GitHub Release is published by this workflow yet. A dedicated release/update channel will be configured separately, with version monotonicity, APK checksum and certificate validation. Do not run the inherited upstream Deploy workflow for Unciv-UX.
-- First real installation and in-place upgrade test are still required. The debug build passed CI at commit 5b3a5b8; release signing is not validated until secrets are configured and a signed workflow passes.
+- Verified signed artifacts are published to a unique GitHub Release tag ux-v<versionCode> when publish is enabled (automatic for version-file changes). Existing release codes and tags cannot be reused. update.json carries package, version, certificate fingerprint, APK size and SHA-256. Do not run the inherited upstream Deploy workflow for Unciv-UX.
+- First real installation and in-place upgrade test are still required. Debug CI passed at 5b3a5b8 and signed APK #3 passed at a711599 (run 49084227825). Version 0.0.2 adds update support; verify CI and installation before calling it complete.
