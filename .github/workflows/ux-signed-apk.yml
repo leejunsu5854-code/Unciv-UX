@@ -1,8 +1,17 @@
-# Signed APK validation. Publication to Releases is intentionally a later step.
+# Signed APK validation and versioned GitHub Releases.
 name: Unciv-UX signed APK
 
 on:
+  push:
+    branches: [master]
+    paths:
+      - 'buildSrc/src/main/kotlin/BuildConfig.kt'
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a new version to GitHub Releases after validation'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -129,6 +138,14 @@ jobs:
           echo "APK version verified."
           (cd ux-release && sha256sum Unciv-UX.apk > SHA256SUMS.txt)
           printf 'Source commit: %s\nVersion name: %s\nVersion code: %s\n' "$GITHUB_SHA" "$version_name" "$version_code" > ux-release/build-info.txt
+          python3 - "$version_name" "$version_code" "$actual" <<'PY'
+          import hashlib, json, pathlib, sys
+          path = pathlib.Path("ux-release/Unciv-UX.apk")
+          manifest = dict(packageName="com.unciv.ux", versionName=sys.argv[1],
+                          versionCode=int(sys.argv[2]), signerSha256=sys.argv[3],
+                          size=path.stat().st_size, sha256=hashlib.file_digest(path.open("rb"), "sha256").hexdigest())
+          pathlib.Path("ux-release/update.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          PY
 
       - name: Upload verified signed APK
         uses: actions/upload-artifact@v7.0.2
@@ -137,3 +154,53 @@ jobs:
           path: ux-release/
           if-no-files-found: error
           retention-days: 14
+
+  publish-release:
+    needs: signed-apk
+    if: github.repository == 'leejunsu5854-code/Unciv-UX' && github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.publish)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4.3.0
+        with:
+          name: Unciv-UX-signed-${{ github.run_number }}
+          path: ux-release
+
+      - name: Publish a verified new version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          UX_SIGNER_SHA256: ${{ vars.UX_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          cd ux-release
+          sha256sum -c SHA256SUMS.txt
+          code="$(jq -er '.versionCode | select(type == "number" and . > 0 and . == floor)' update.json)"
+          version="$(jq -er '.versionName | select(type == "string")' update.json)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(jq -r .packageName update.json)" = "com.unciv.ux"
+          test "$(jq -r .signerSha256 update.json | tr '[:upper:]' '[:lower:]')" = "${UX_SIGNER_SHA256,,}"
+          test "$(jq -r .sha256 update.json)" = "$(sha256sum Unciv-UX.apk | cut -d ' ' -f 1)"
+          test "$(jq -r .size update.json)" = "$(stat -c %s Unciv-UX.apk)"
+          # Include drafts and prereleases; never overwrite or publish an older version.
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/ux-release-tags.txt"
+          while IFS= read -r tag; do
+            if [[ "$tag" =~ ^ux-v([0-9]+)$ ]]; then
+              previous="${BASH_REMATCH[1]}"
+              if (( code <= 10#$previous )); then
+                echo "::error::VersionCode $code must be higher than existing $tag. Bump BuildConfig.uxVersionCode."
+                exit 1
+              fi
+            fi
+          done < "$RUNNER_TEMP/ux-release-tags.txt"
+          # A tag without a release is also not safe to reuse.
+          tag="ux-v$code"
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "::error::Tag $tag already exists; refusing to replace it."
+            exit 1
+          fi
+          gh release create "$tag" Unciv-UX.apk update.json SHA256SUMS.txt build-info.txt signature.txt \
+            --target "$GITHUB_SHA" --title "Unciv-UX $version" --latest \
+            --notes "Verified Android release $version ($code). Source: $GITHUB_SHA. Install only over the same Unciv-UX application; official Unciv is separate."
