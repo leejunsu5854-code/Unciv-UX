@@ -94,7 +94,6 @@ class NotificationsScroll(
 
     private var notificationsTable = Table()
     private var topSpacerCell: Cell<Actor?>? = null
-    private var bottomSpacerCell: Cell<Actor?>? = null
 
     private val maxEntryWidth = worldScreen.stage.width * maxWidthOfStage * inverseScaleFactor
 
@@ -153,10 +152,11 @@ class NotificationsScroll(
     /**
      * Update widget contents if necessary and recalculate layout.
      *
-     * The 'covered' parameters are used to make sure we can scroll up or down far enough so the bottom or top entry is visible.
+     * The covered areas define a real clipped viewport, not scrollable spacers.
+     * Notifications must never scroll underneath status buttons or bottom widgets.
      *
      * @param notifications Data to display
-     * @param coveredNotificationsTop Height of the portion that may be covered on the bottom w/o any padding
+     * @param coveredNotificationsTop Height reserved for the top/status widgets
      * @param coveredNotificationsBottom Height of the portion that may be covered on the bottom w/o any padding
      */
     internal fun update(
@@ -164,9 +164,17 @@ class NotificationsScroll(
         coveredNotificationsTop: Float,
         coveredNotificationsBottom: Float
     ) {
+        // Actor dimensions are logical (unscaled) units; reserved heights are stage units.
+        val viewportBottom = (coveredNotificationsBottom + 4f).coerceIn(0f, stage.height)
+        val viewportTop = (stage.height - coveredNotificationsTop - 4f).coerceIn(viewportBottom, stage.height)
+        val viewportHeight = viewportTop - viewportBottom
+        height = viewportHeight * inverseScaleFactor
+        // Keep the restore bell out of the status area too. If there is no room,
+        // the existing Empire Overview notifications tab remains available.
+        restoreButton.isVisible = viewportHeight >= restoreButtonSize + restoreButtonPad
         getUserSetting()
         if (userSetting == UserSetting.Disabled) {
-            restoreButton.setPosition(coveredNotificationsBottom)
+            restoreButton.setPosition(viewportBottom)
             applyUserSettingChange()
             restoreButton.updateCount(notifications.size)
             return
@@ -184,11 +192,12 @@ class NotificationsScroll(
         val previousScrollY = scrollY
 
         restoreButton.block()  // For the update, since ScrollPane may layout and change scrollX
-        val contentChanged = updateContent(notifications, coveredNotificationsTop, coveredNotificationsBottom)
+        val contentChanged = updateContent(notifications)
         if (contentChanged) {
             updateLayout()
         } else {
-            updateSpacers(coveredNotificationsTop, coveredNotificationsBottom)
+            invalidate()
+            layout()
         }
 
         scrollX = maxX - previousScrollXinv
@@ -201,8 +210,8 @@ class NotificationsScroll(
             val trueActorY = it.actorY + (if (it.table == notificationsTable) 0f else it.table.y)
             val actualBottom = (trueActorY + notificationsTable.y) * scaleFactor
             val actualTop = (trueActorY + it.actorHeight + notificationsTable.y) * scaleFactor
-            val fullyVisible = actualBottom >= coveredNotificationsBottom && actualTop <= stage.height - coveredNotificationsTop
-            val centeredBottom = (stage.height - coveredNotificationsTop + coveredNotificationsBottom - it.actorHeight * scaleFactor) / 2
+            val fullyVisible = actualBottom >= 0f && actualTop <= viewportHeight
+            val centeredBottom = (viewportHeight - it.actorHeight * scaleFactor) / 2
             val centeredScrollY = centeredBottom * inverseScaleFactor - trueActorY + maxY
             if (fullyVisible) previousScrollY else centeredScrollY
         }
@@ -217,15 +226,11 @@ class NotificationsScroll(
         }
 
         // Do the positioning here since WorldScreen may also call update when just its geometry changed
-        setPosition(stage.width - width * scaleFactor, 0f)
-        restoreButton.setPosition(coveredNotificationsBottom)
+        setPosition(stage.width - width * scaleFactor, viewportBottom)
+        restoreButton.setPosition(viewportBottom)
     }
 
-    private fun updateContent(
-        notifications: List<Notification>,
-        coveredNotificationsTop: Float,
-        coveredNotificationsBottom: Float
-    ): Boolean {
+    private fun updateContent(notifications: List<Notification>): Boolean {
         selectedCell = null
 
         // Detect what to draw and if there's any changes part 1
@@ -264,7 +269,7 @@ class NotificationsScroll(
         val itemWidths = mutableListOf<Float>()
 
         topSpacerCell = notificationsTable.add()
-            .height(coveredNotificationsTop * inverseScaleFactor)
+            .height(0f)
         notificationsTable.row()
 
         val backgroundDrawable = BaseScreen.skinStrings.getUiBackground("WorldScreen/Notification", BaseScreen.skinStrings.roundedEdgeRectangleShape)
@@ -318,8 +323,7 @@ class NotificationsScroll(
             header.increaseWidthTo(newHeaderWidth)
         }
 
-        bottomSpacerCell = notificationsTable.add()
-            .height(coveredNotificationsBottom * inverseScaleFactor).expandY()
+        notificationsTable.add().height(0f).expandY()
         notificationsTable.row()
         highlightNotification = null  // no longer needed
         return true
@@ -424,12 +428,6 @@ class NotificationsScroll(
         notificationsTable.pack()  // again so new topSpacerCell size is taken into account
 
         layout()  // This calculates maxXY so setScrollXY clamps correctly
-    }
-
-    private fun updateSpacers(coveredNotificationsTop: Float, coveredNotificationsBottom: Float) {
-        topSpacerCell?.height(coveredNotificationsTop * inverseScaleFactor)
-        bottomSpacerCell?.height(coveredNotificationsBottom * inverseScaleFactor)
-        layout()
     }
 
     override fun scrollX(pixelsX: Float) {
