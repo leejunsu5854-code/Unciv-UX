@@ -164,6 +164,21 @@ class WorldMapHolder(
         tileGroupMap.addListener(listener)
     }
 
+    /** Direct selection from the city's separate garrison buttons; never issues movement. */
+    internal fun selectGarrisonUnit(unit: MapUnitView) {
+        val tile = unit.getTile()
+        if (!tile.isCityCenter() || !unit.isOwnedByViewer() || unit !in tile.getVisibleUnits()) return
+        val unitTable = worldScreen.bottomUnitTable
+        // Preserve the existing restrictions during swap, air-sweep and spy targeting.
+        if (unitTable.selectedUnitIsSwapping || unitTable.selectedUnit?.isPreparingAirSweep() == true || unitTable.selectedSpy != null) return
+        removeUnitActionOverlay()
+        unitMovementPaths.clear()
+        unitConnectRoadPaths.clear()
+        selectedTile = tile
+        unitTable.selectUnit(unit, Gdx.input.isShiftKeyPressed())
+        worldScreen.shouldUpdate = true
+    }
+
     fun onTileClicked(tileView: TileView) {
         removeUnitActionOverlay()
         selectedTile = tileView
