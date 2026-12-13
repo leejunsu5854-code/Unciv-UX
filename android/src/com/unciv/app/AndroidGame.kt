@@ -22,6 +22,13 @@ import java.util.Locale
 
 class AndroidGame(private val activity: Activity) : UncivGame() {
 
+    @Suppress("DEPRECATION")
+    override val uxVersionName: String? = try {
+        activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
+    } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+        null
+    }
+
     private var lastOrientation = activity.resources.configuration.orientation
 
     fun addScreenObscuredListener() {
