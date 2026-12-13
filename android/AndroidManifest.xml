@@ -21,7 +21,7 @@
         android:allowBackup="true"
         android:icon="@mipmap/uncivicon"
         android:roundIcon="@mipmap/uncivicon_round"
-        android:label="@string/app_name"
+        android:label="@string/ux_app_name"
         android:isGame="true"
         android:largeHeap="true"
         android:appCategory="game"
