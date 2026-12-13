@@ -49,10 +49,10 @@ jobs:
       - name: Install compile SDK
         shell: bash
         run: |
-          if [ ! -f "$ANDROID_HOME/platforms/android-37/android.jar" ]; then
-            sdkmanager --channel=3 'platforms;android-37'
+          if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]; then
+            sdkmanager 'platforms;android-36'
           fi
-          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
 
       - uses: gradle/actions/setup-gradle@v6.4.1
 
