@@ -20,7 +20,8 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Fork-only updater. The game and saves remain untouched. Android always confirms installation.
+ * Fork-only updater. One app-level consent covers download, validation and handoff to the OS installer.
+ * Android retains installation permission, system confirmation and security checks.
  * Network work is off the UI thread. No credentials, game information or device identifiers are sent.
  */
 @Suppress("DEPRECATION")
@@ -59,13 +60,13 @@ internal class UxUpdater(private val activity: AndroidLauncher) {
         if (!alive()) return
         if (waitingPermission) {
             waitingPermission = false
-            if (canInstall()) showReady()
+            if (canInstall()) installReady()
             else {
                 ready?.delete()
                 ready = null
                 toast(tr("설치 권한이 허용되지 않았습니다.", "Installation permission was not granted."))
             }
-        } else if (ready != null && dialog?.isShowing != true) showReady()
+        } else if (ready != null && dialog?.isShowing != true) installReady()
         else if (available != null && dialog?.isShowing != true) showAvailable()
 
         if (checked) return
@@ -181,19 +182,20 @@ internal class UxUpdater(private val activity: AndroidLauncher) {
         val release = available ?: return
         if (!canShow()) return
         available = null
+        val current = installed().versionName ?: "?"
         dialog = AlertDialog.Builder(activity)
             .setTitle(tr("새 업데이트", "Update available"))
-            .setMessage(tr("Unciv-UX " + release.name + " 버전이 있습니다. 다운로드하시겠습니까?",
-                "Unciv-UX " + release.name + " is available. Download it?"))
+            .setMessage(tr("Unciv-UX $current → ${release.name}\n\n업데이트하시겠습니까? 저장하지 않은 게임이 있다면 먼저 저장하세요. 다운로드 및 검증 후 설치 화면이 자동으로 열립니다.",
+                "Unciv-UX $current → ${release.name}\n\nUpdate now? Save any game first. The installer opens automatically after download and verification."))
             .setNegativeButton(tr("나중에", "Later"), null)
-            .setPositiveButton(tr("다운로드", "Download")) { _, _ -> download(release) }
+            .setPositiveButton(tr("업데이트", "Update")) { _, _ -> download(release) }
             .show()
     }
 
     private fun download(release: Release) {
         val cancelled = AtomicBoolean(false)
         val progress = AlertDialog.Builder(activity)
-            .setTitle(tr("업데이트 다운로드", "Downloading update"))
+            .setTitle(tr("업데이트 중", "Updating"))
             .setMessage("0%")
             .setNegativeButton(tr("취소", "Cancel")) { _, _ -> cancelled.set(true) }
             .setOnCancelListener { cancelled.set(true) }
@@ -227,7 +229,7 @@ internal class UxUpdater(private val activity: AndroidLauncher) {
                                 val percent = (received * 100 / release.size).toInt()
                                 if (percent >= previousPercent + 5) {
                                     previousPercent = percent
-                                    ui { if (progress.isShowing) progress.setMessage("$percent%") }
+                                    ui { if (progress.isShowing) progress.setMessage(tr("다운로드 $percent%", "Downloading $percent%")) }
                                 }
                             }
                         }
@@ -236,6 +238,7 @@ internal class UxUpdater(private val activity: AndroidLauncher) {
                 } finally { connection.disconnect() }
 
                 check(!cancelled.get() && !stopped.get())
+                ui { if (progress.isShowing) progress.setMessage(tr("APK 검증 중…", "Verifying APK…")) }
                 val archive = activity.packageManager.getPackageArchiveInfo(target.absolutePath, signatureFlags())
                     ?: throw IOException("Invalid APK")
                 val current = installed()
@@ -247,7 +250,7 @@ internal class UxUpdater(private val activity: AndroidLauncher) {
                     if (cancelled.get()) target.delete()
                     else {
                         ready = target
-                        if (canShow()) showReady()
+                        if (canShow()) installReady()
                     }
                 }
                 file = null
@@ -263,35 +266,33 @@ internal class UxUpdater(private val activity: AndroidLauncher) {
 
     private fun canInstall() = Build.VERSION.SDK_INT < 26 || activity.packageManager.canRequestPackageInstalls()
 
-    private fun showReady() {
+    /** The user's initial Update tap already authorized this verified APK's installer handoff. */
+    private fun installReady() {
         val apk = ready ?: return
         if (!canShow()) return
-        dialog = AlertDialog.Builder(activity)
-            .setTitle(tr("업데이트 설치", "Install update"))
-            .setMessage(tr("검증이 완료되었습니다. 진행 중인 게임을 저장한 후 설치하세요. 설치 시 앱이 종료될 수 있습니다.",
-                "Verification complete. Save any game before installing. Installation may close the app."))
-            .setNegativeButton(tr("나중에", "Later")) { _, _ -> ready = null; apk.delete() }
-            .setOnCancelListener { ready = null; apk.delete() }
-            .setPositiveButton(tr("설치", "Install")) { _, _ ->
-                try {
-                    if (!canInstall() && Build.VERSION.SDK_INT >= 26) {
-                        waitingPermission = true
-                        activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                            Uri.parse("package:" + activity.packageName)))
-                    } else {
-                        val uri = FileProvider.getUriForFile(activity, activity.packageName + ".uxupdates", apk)
-                        val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(uri, "application/vnd.android.package-archive")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        activity.startActivity(intent)
-                        ready = null
-                    }
-                } catch (_: Exception) {
-                    waitingPermission = false
-                    toast(tr("설치 화면을 열 수 없습니다.", "Could not open the installer."))
-                }
-            }.show()
+        try {
+            if (!canInstall() && Build.VERSION.SDK_INT >= 26) {
+                waitingPermission = true
+                activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + activity.packageName)))
+                return
+            }
+
+            val uri = FileProvider.getUriForFile(activity, activity.packageName + ".uxupdates", apk)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            activity.startActivity(intent)
+            // Do not relaunch the installer on resume if the user cancels it.
+            ready = null
+        } catch (_: Exception) {
+            waitingPermission = false
+            ready = null
+            apk.delete()
+            toast(tr("설치 화면을 열 수 없습니다. 다음 실행 시 다시 시도해 주세요.",
+                "Could not open the installer. Try again when you reopen the app."))
+        }
     }
 
     private fun toast(message: String) = Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
