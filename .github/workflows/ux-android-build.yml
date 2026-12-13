@@ -1,0 +1,82 @@
+# Development APK only. Never use the upstream debug key for production releases.
+name: Unciv-UX Android build
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'android/**'
+      - 'core/**'
+      - 'buildSrc/**'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '*.gradle.kts'
+      - '.github/workflows/ux-android-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ux-android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  debug-apk:
+    name: Compile and verify debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install compile SDK
+        run: sdkmanager 'platforms;android-37'
+
+      - uses: gradle/actions/setup-gradle@v6.4.1
+
+      - name: Build Android debug APK
+        run: ./gradlew :android:assembleDebug --stacktrace
+
+      - name: Verify APK identity and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find android/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          mkdir -p ux-artifacts
+          apk=ux-artifacts/Unciv-UX-debug.apk
+          cp "${apks[0]}" "$apk"
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$aapt"
+          "$aapt" dump badging "$apk" > ux-artifacts/apk-info.txt
+          grep -F "package: name='com.unciv.ux'" ux-artifacts/apk-info.txt
+          grep -F "application-label:'Unciv-UX'" ux-artifacts/apk-info.txt
+          grep -F "launchable-activity: name='com.unciv.app.AndroidLauncher'" ux-artifacts/apk-info.txt
+          "$(dirname "$aapt")/apksigner" verify --print-certs "$apk" > ux-artifacts/signature.txt
+          (cd ux-artifacts && sha256sum Unciv-UX-debug.apk > SHA256SUMS.txt)
+          printf 'Source commit: %s\nDevelopment APK only; do not use for persistent saves or release updates.\n' "$GITHUB_SHA" > ux-artifacts/build-info.txt
+
+      - name: Upload verified development APK
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Unciv-UX-debug-${{ github.run_number }}
+          path: ux-artifacts/
+          if-no-files-found: error
+          retention-days: 7
