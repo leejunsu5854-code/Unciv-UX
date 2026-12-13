@@ -6,6 +6,7 @@ import com.unciv.models.ruleset.INonPerpetualConstruction
 import com.unciv.ui.components.tilegroups.mix
 import com.unciv.view.hasMovement
 import com.unciv.view.isAirUnit
+import com.unciv.view.isCivilian
 import com.unciv.view.isCityState
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.g2d.Batch
@@ -22,12 +23,14 @@ import com.unciv.ui.components.input.onClick
 import com.unciv.ui.components.input.onClickSuppressive
 import com.unciv.ui.components.input.onRightClick
 import com.unciv.ui.components.tilegroups.TileGroup
+import com.unciv.ui.components.tilegroups.WorldTileGroup
 import com.unciv.ui.images.ImageGetter
 import com.unciv.ui.popups.Popup
 import com.unciv.ui.screens.basescreen.BaseScreen
 import com.unciv.ui.screens.cityscreen.CityReligionInfoTable
 import com.unciv.ui.screens.cityscreen.CityScreen
 import com.unciv.view.ForeignCityView
+import com.unciv.view.ForeignMapUnitView
 import com.unciv.view.MapUnitView
 import com.unciv.ui.components.widgets.UnitIconGroup
 import com.unciv.ui.screens.diplomacyscreen.DiplomacyScreen
@@ -53,6 +56,12 @@ class CityButton(val foreignCityView: ForeignCityView, private val tileGroup: Ti
     companion object {
         val ColorConstruction: Color = Color.valueOf("#C48C3E")
         val ColorGrowth: Color = Color.valueOf("#82E14E")
+
+        /** The banner replaces only the normal ground-unit flags for our own city centers. */
+        internal fun usesGarrisonSelector(tileGroup: TileGroup, unit: ForeignMapUnitView): Boolean =
+            tileGroup is WorldTileGroup && tileGroup.tileView.isCityCenter()
+                && tileGroup.tileView.owningCity()?.isOwnedByViewer() == true
+                && !unit.isAirUnit() && unit.isOwnedByViewer() && unit.tryGetMapUnitView() != null
     }
 
     init {
@@ -93,6 +102,7 @@ class CityButton(val foreignCityView: ForeignCityView, private val tileGroup: Ti
             for (unit in selectableGarrison()) {
                 key = key.mix(unit.hashCode()).mix(unit.getBaseUnit().name)
                     .mix(unit.unitHealth).mix(unit.hasMovement()).mix(unit.action)
+                    .mix(unit in GUI.getUnitTable().selectedUnits)
             }
         }
 
@@ -138,7 +148,7 @@ class CityButton(val foreignCityView: ForeignCityView, private val tileGroup: Ti
     private fun selectableGarrison(): List<MapUnitView> {
         if (!belongsToViewingCiv()) return emptyList()
         return tileGroup.tileView.getVisibleUnits()
-            .filter { !it.isAirUnit() && it.isOwnedByViewer() }
+            .filter { usesGarrisonSelector(tileGroup, it) }
             .mapNotNull { it.tryGetMapUnitView() }
     }
 
@@ -156,31 +166,38 @@ class CityButton(val foreignCityView: ForeignCityView, private val tileGroup: Ti
             add(AirUnitTable(foreignCityView, visibleAirUnits.size)).padBottom(5f).row()
         }
 
-        // Add City strength table
-        add(DefenceTable(foreignCityView, selectedPlayer)).row()
+        // City defence stays centered; ground units sit to its left/right above the name.
+        // Equal-width slots keep the strength badge centered with one or two garrison units.
+        val defence = DefenceTable(foreignCityView, selectedPlayer)
+        val garrison = if (isCityViewable) selectableGarrison() else emptyList()
+        if (garrison.isEmpty()) add(defence).row()
+        else {
+            fun unitSlot(unit: MapUnitView?): Table = Table().apply {
+                touchable = Touchable.childrenOnly
+                if (unit != null) {
+                    val icon = UnitIconGroup(unit, 34f)
+                    if (unit in GUI.getUnitTable().selectedUnits) icon.selectUnit()
+                    else if (!unit.hasMovement()) icon.color.a *= 0.5f
+                    val target = Table().apply {
+                        touchable = Touchable.enabled
+                        add(icon).center()
+                        onClickSuppressive {
+                            GUI.getWorldScreen().mapHolder.selectGarrisonUnit(unit)
+                        }
+                    }
+                    add(target).size(44f)
+                }
+            }
+            val defenceAndUnits = Table()
+            defenceAndUnits.add(unitSlot(garrison.firstOrNull { !it.isCivilian() })).size(44f).padRight(4f)
+            defenceAndUnits.add(defence).bottom()
+            defenceAndUnits.add(unitSlot(garrison.firstOrNull { it.isCivilian() })).size(44f).padLeft(4f)
+            add(defenceAndUnits).row()
+        }
 
         // Add City main table: pop, name, religion, construction, nation icon
         cityTable = CityTable(foreignCityView)
         add(cityTable).row()
-
-        // Separate touch targets for own ground units, independent of the city label.
-        // Keep original city/air-unit interactions intact; selecting these does not move or attack.
-        val garrison = if (isCityViewable) selectableGarrison() else emptyList()
-        if (garrison.isNotEmpty()) {
-            val unitButtons = Table()
-            for (unit in garrison) {
-                val icon = UnitIconGroup(unit, 34f)
-                val target = Table().apply {
-                    touchable = Touchable.enabled
-                    add(icon).center()
-                    onClickSuppressive {
-                        GUI.getWorldScreen().mapHolder.selectGarrisonUnit(unit)
-                    }
-                }
-                unitButtons.add(target).size(44f).pad(2f)
-            }
-            add(unitButtons).padTop(2f).row()
-        }
 
         // If city state - add influence bar
         if (foreignCityView.isCityState() && foreignCityView.civKnows(selectedPlayer)) {
@@ -218,7 +235,8 @@ class CityButton(val foreignCityView: ForeignCityView, private val tileGroup: Ti
         if (!isCityViewable) return
 
         // detect civilian in the city center
-        if (!isButtonMoved && (tileGroup.tileView.civilianUnit != null))
+        val civilian = tileGroup.tileView.civilianUnit
+        if (!isButtonMoved && civilian != null && !usesGarrisonSelector(tileGroup, civilian))
             insertHiddenUnitMarker(HiddenUnitMarkerPosition.Center)
 
         for (neighbor in tileGroup.neighbors) {
