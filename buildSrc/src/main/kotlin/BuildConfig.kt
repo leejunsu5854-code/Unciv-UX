@@ -8,6 +8,6 @@ object BuildConfig {
     const val identifier = "com.unciv.app"
 
     // Fork-specific Android release identity; do not change upstream game version metadata.
-    const val uxVersionName = "0.0.3"
-    const val uxVersionCode = 10003
+    const val uxVersionName = "0.0.4"
+    const val uxVersionCode = 10004
 }
