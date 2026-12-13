@@ -47,7 +47,12 @@ jobs:
           packages: 'platform-tools'
 
       - name: Install compile SDK
-        run: sdkmanager 'platforms;android-37'
+        shell: bash
+        run: |
+          if [ ! -f "$ANDROID_HOME/platforms/android-37/android.jar" ]; then
+            sdkmanager --channel=3 'platforms;android-37'
+          fi
+          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
 
       - uses: gradle/actions/setup-gradle@v6.4.1
 
