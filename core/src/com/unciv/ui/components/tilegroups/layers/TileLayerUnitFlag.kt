@@ -10,6 +10,7 @@ import com.unciv.view.ForeignMapUnitView
 import com.unciv.models.translations.tr
 import com.unciv.ui.components.extensions.toLabel
 import com.unciv.ui.components.tilegroups.TileGroup
+import com.unciv.ui.components.tilegroups.citybutton.CityButton
 import com.unciv.ui.components.widgets.UnitIconGroup
 import com.unciv.ui.images.ImageGetter
 import com.unciv.ui.screens.basescreen.BaseScreen
@@ -35,7 +36,8 @@ class TileLayerUnitFlag(tileGroup: TileGroup, size: Float) : TileLayer(tileGroup
 
         var newIcon: UnitIconGroup? = null
 
-        if (unit != null && isViewable) {
+        // The city banner is the sole persistent flag for selectable own-city garrisons.
+        if (unit != null && isViewable && !CityButton.usesGarrisonSelector(tileGroup, unit)) {
             newIcon = UnitIconGroup(unit, 30f)
             setIconPosition(slot, newIcon)
             addOwnedActor(newIcon)
