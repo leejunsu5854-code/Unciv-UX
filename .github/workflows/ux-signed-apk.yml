@@ -100,7 +100,7 @@ jobs:
 
           "$tools/apksigner" verify --verbose --print-certs "$apk" > ux-release/signature.txt
           cat ux-release/signature.txt
-          actual="$(sed -nE 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*([0-9a-fA-F:]+)[[:space:]]*$/\1/p' ux-release/signature.txt | tr -d ':')"
+          actual="$(sed -nE 's/^(Signer #[0-9]+|V[0-9]+(\.[0-9]+)* Signer):? certificate SHA-256 digest:[[:space:]]*([0-9a-fA-F:]+)[[:space:]]*$/\3/p' ux-release/signature.txt | tr -d ':' | tr '[:upper:]' '[:lower:]' | sort -u)"
           if [[ "${actual,,}" != "${UX_SIGNER_SHA256,,}" ]]; then
             echo "::error::APK signer fingerprint verification failed."
             exit 1
