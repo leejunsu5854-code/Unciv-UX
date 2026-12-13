@@ -56,6 +56,9 @@ import kotlin.reflect.KClass
  */
 open class UncivGame(val isConsoleMode: Boolean = false) : Game(), PlatformSpecific {
 
+    /** Installed fork version, independent of upstream save and multiplayer version. */
+    open val uxVersionName: String? get() = null
+
     var deepLinkedMultiplayerGame: String? = null
     override var customDataDirectory: String? = null
 
