@@ -35,8 +35,8 @@ android {
         applicationId = uxApplicationId
         minSdk = 21
         targetSdk = 36
-        versionCode = BuildConfig.appCodeNumber
-        versionName = BuildConfig.appVersion
+        versionCode = BuildConfig.uxVersionCode
+        versionName = BuildConfig.uxVersionName
 
         base.archivesName.set("Unciv")
     }
