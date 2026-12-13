@@ -71,9 +71,21 @@ jobs:
           trap 'rm -rf "$keydir"' EXIT
           printf '%s' "$UX_KEYSTORE_BASE64" | base64 --decode > "$keydir/release.p12"
           unset UX_KEYSTORE_BASE64
+          echo "Keystore decoded."
+          keytool -exportcert -storetype PKCS12 -keystore "$keydir/release.p12" -alias unciv-ux -storepass:env UX_KEYSTORE_PASSWORD -file "$keydir/public.der"
+          key_digest="$(sha256sum "$keydir/public.der" | cut -d ' ' -f 1)"
+          if [[ "${key_digest,,}" != "${UX_SIGNER_SHA256,,}" ]]; then
+            echo "::error::The registered certificate fingerprint does not match the keystore. Check UX_SIGNER_SHA256."
+            exit 1
+          fi
+          echo "Keystore password, alias and certificate fingerprint verified."
 
           mapfile -t apks < <(find android/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk')
-          test "${#apks[@]}" -eq 1
+          if [[ "${#apks[@]}" -ne 1 ]]; then
+            echo "::error::Expected one release APK, found ${#apks[@]}."
+            exit 1
+          fi
+          echo "Release APK located."
           aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
           test -x "$aapt"
           tools="$(dirname "$aapt")"
@@ -84,26 +96,37 @@ jobs:
           "$tools/zipalign" -P 16 -f 4 "${apks[0]}" "$keydir/aligned.apk"
           "$tools/apksigner" sign --ks "$keydir/release.p12" --ks-type PKCS12 --ks-key-alias unciv-ux --ks-pass env:UX_KEYSTORE_PASSWORD --key-pass env:UX_KEYSTORE_PASSWORD --out "$apk" "$keydir/aligned.apk"
           unset UX_KEYSTORE_PASSWORD
+          echo "APK signing completed."
 
           "$tools/apksigner" verify --verbose --print-certs "$apk" > ux-release/signature.txt
-          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' ux-release/signature.txt)"
-          test "${actual,,}" = "${UX_SIGNER_SHA256,,}"
+          cat ux-release/signature.txt
+          actual="$(sed -nE 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*([0-9a-fA-F:]+)[[:space:]]*$/\1/p' ux-release/signature.txt | tr -d ':')"
+          if [[ "${actual,,}" != "${UX_SIGNER_SHA256,,}" ]]; then
+            echo "::error::APK signer fingerprint verification failed."
+            exit 1
+          fi
+          echo "APK certificate verified."
           "$tools/zipalign" -c -P 16 4 "$apk"
+          echo "APK alignment verified."
           "$aapt" dump badging "$apk" > ux-release/apk-info.txt
           grep -F "package: name='com.unciv.ux'" ux-release/apk-info.txt
           grep -F "application-label:'Unciv-UX'" ux-release/apk-info.txt
           grep -F "launchable-activity: name='com.unciv.app.AndroidLauncher'" ux-release/apk-info.txt
           mkdir -p "$keydir/dex"
           unzip -o "$apk" 'classes*.dex' -d "$keydir/dex" >/dev/null
-          grep -alq 'AndroidLauncher' "$keydir"/dex/classes*.dex
+          grep -aql 'AndroidLauncher' "$keydir"/dex/classes*.dex || { echo "::error::AndroidLauncher missing from dex"; exit 1; }
+          echo "APK launcher class verified."
           version_code="$(sed -nE "s/^package: .*versionCode='([0-9]+)'.*/\\1/p" ux-release/apk-info.txt)"
           version_name="$(sed -nE "s/^package: .*versionName='([^']+)'.*/\\1/p" ux-release/apk-info.txt)"
           expected_code="$(sed -nE 's/.*const val uxVersionCode = ([0-9]+).*/\1/p' buildSrc/src/main/kotlin/BuildConfig.kt)"
           expected_name="$(sed -nE 's/.*const val uxVersionName = "([^"]+)".*/\1/p' buildSrc/src/main/kotlin/BuildConfig.kt)"
           test -n "$expected_code"
           test -n "$expected_name"
-          test "$version_code" = "$expected_code"
-          test "$version_name" = "$expected_name"
+          if [[ "$version_code" != "$expected_code" || "$version_name" != "$expected_name" ]]; then
+            echo "::error::APK version mismatch: expected $expected_name ($expected_code), found $version_name ($version_code)."
+            exit 1
+          fi
+          echo "APK version verified."
           (cd ux-release && sha256sum Unciv-UX.apk > SHA256SUMS.txt)
           printf 'Source commit: %s\nVersion name: %s\nVersion code: %s\n' "$GITHUB_SHA" "$version_name" "$version_code" > ux-release/build-info.txt
 
