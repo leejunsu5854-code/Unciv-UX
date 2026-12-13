@@ -1,0 +1,116 @@
+# Signed APK validation. Publication to Releases is intentionally a later step.
+name: Unciv-UX signed APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ux-signed-apk
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  signed-apk:
+    if: github.repository == 'leejunsu5854-code/Unciv-UX' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Check signing configuration
+        shell: bash
+        env:
+          UX_KEYSTORE_BASE64: ${{ secrets.UX_KEYSTORE_BASE64 }}
+          UX_KEYSTORE_PASSWORD: ${{ secrets.UX_KEYSTORE_PASSWORD }}
+          UX_SIGNER_SHA256: ${{ vars.UX_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$UX_KEYSTORE_BASE64" || -z "$UX_KEYSTORE_PASSWORD" || ! "$UX_SIGNER_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo "::error::Configure the two UX signing secrets and the public signer SHA-256 variable before building."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install compile SDK
+        run: |
+          if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]; then
+            sdkmanager 'platforms;android-36'
+          fi
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+
+      - uses: gradle/actions/setup-gradle@v6.4.1
+
+      - name: Test and assemble release APK
+        run: ./gradlew :tests:test :android:assembleRelease --stacktrace
+
+      - name: Sign and verify APK
+        shell: bash
+        env:
+          UX_KEYSTORE_BASE64: ${{ secrets.UX_KEYSTORE_BASE64 }}
+          UX_KEYSTORE_PASSWORD: ${{ secrets.UX_KEYSTORE_PASSWORD }}
+          UX_SIGNER_SHA256: ${{ vars.UX_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keydir="$(mktemp -d)"
+          trap 'rm -rf "$keydir"' EXIT
+          printf '%s' "$UX_KEYSTORE_BASE64" | base64 --decode > "$keydir/release.p12"
+          unset UX_KEYSTORE_BASE64
+
+          mapfile -t apks < <(find android/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$aapt"
+          tools="$(dirname "$aapt")"
+          test -x "$tools/apksigner"
+          test -x "$tools/zipalign"
+          mkdir -p ux-release
+          apk=ux-release/Unciv-UX.apk
+          "$tools/zipalign" -P 16 -f 4 "${apks[0]}" "$keydir/aligned.apk"
+          "$tools/apksigner" sign --ks "$keydir/release.p12" --ks-type PKCS12 --ks-key-alias unciv-ux --ks-pass env:UX_KEYSTORE_PASSWORD --key-pass env:UX_KEYSTORE_PASSWORD --out "$apk" "$keydir/aligned.apk"
+          unset UX_KEYSTORE_PASSWORD
+
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > ux-release/signature.txt
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' ux-release/signature.txt)"
+          test "${actual,,}" = "${UX_SIGNER_SHA256,,}"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$aapt" dump badging "$apk" > ux-release/apk-info.txt
+          grep -F "package: name='com.unciv.ux'" ux-release/apk-info.txt
+          grep -F "application-label:'Unciv-UX'" ux-release/apk-info.txt
+          grep -F "launchable-activity: name='com.unciv.app.AndroidLauncher'" ux-release/apk-info.txt
+          mkdir -p "$keydir/dex"
+          unzip -o "$apk" 'classes*.dex' -d "$keydir/dex" >/dev/null
+          grep -alq 'AndroidLauncher' "$keydir"/dex/classes*.dex
+          version_code="$(sed -nE "s/^package: .*versionCode='([0-9]+)'.*/\\1/p" ux-release/apk-info.txt)"
+          version_name="$(sed -nE "s/^package: .*versionName='([^']+)'.*/\\1/p" ux-release/apk-info.txt)"
+          expected_code="$(sed -nE 's/.*const val uxVersionCode = ([0-9]+).*/\1/p' buildSrc/src/main/kotlin/BuildConfig.kt)"
+          expected_name="$(sed -nE 's/.*const val uxVersionName = "([^"]+)".*/\1/p' buildSrc/src/main/kotlin/BuildConfig.kt)"
+          test -n "$expected_code"
+          test -n "$expected_name"
+          test "$version_code" = "$expected_code"
+          test "$version_name" = "$expected_name"
+          (cd ux-release && sha256sum Unciv-UX.apk > SHA256SUMS.txt)
+          printf 'Source commit: %s\nVersion name: %s\nVersion code: %s\n' "$GITHUB_SHA" "$version_name" "$version_code" > ux-release/build-info.txt
+
+      - name: Upload verified signed APK
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Unciv-UX-signed-${{ github.run_number }}
+          path: ux-release/
+          if-no-files-found: error
+          retention-days: 14
