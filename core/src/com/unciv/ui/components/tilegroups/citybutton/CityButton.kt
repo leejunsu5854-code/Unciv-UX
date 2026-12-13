@@ -19,6 +19,7 @@ import com.unciv.GUI
 import com.unciv.ui.components.extensions.center
 import com.unciv.ui.components.extensions.centerX
 import com.unciv.ui.components.input.onClick
+import com.unciv.ui.components.input.onClickSuppressive
 import com.unciv.ui.components.input.onRightClick
 import com.unciv.ui.components.tilegroups.TileGroup
 import com.unciv.ui.images.ImageGetter
@@ -27,6 +28,8 @@ import com.unciv.ui.screens.basescreen.BaseScreen
 import com.unciv.ui.screens.cityscreen.CityReligionInfoTable
 import com.unciv.ui.screens.cityscreen.CityScreen
 import com.unciv.view.ForeignCityView
+import com.unciv.view.MapUnitView
+import com.unciv.ui.components.widgets.UnitIconGroup
 import com.unciv.ui.screens.diplomacyscreen.DiplomacyScreen
 import com.unciv.utils.DebugUtils
 import yairm210.purity.annotations.Readonly
@@ -84,8 +87,14 @@ class CityButton(val foreignCityView: ForeignCityView, private val tileGroup: Ti
             .mix(city.isBlockaded()).mix(city.isConnectedToCapital()).mix(city.isInResistance())
             .mix(city.isPuppet()).mix(city.isBeingRazed()).mix(city.isWeLoveTheKingDayActive())
 
-        if (isCityViewable)
+        if (isCityViewable) {
             key = key.mix(tileGroup.tileView.getVisibleUnits().count { it.isAirUnit() })
+            // A newly produced/moved ground unit must immediately update its independent selector.
+            for (unit in selectableGarrison()) {
+                key = key.mix(unit.hashCode()).mix(unit.getBaseUnit().name)
+                    .mix(unit.unitHealth).mix(unit.hasMovement()).mix(unit.action)
+            }
+        }
 
         // InfluenceTable
         if (city.isCityState() && city.civKnows(selectedCiv)) {
@@ -126,6 +135,13 @@ class CityButton(val foreignCityView: ForeignCityView, private val tileGroup: Ti
         updateHiddenUnitMarkers(isCityViewable)
     }
 
+    private fun selectableGarrison(): List<MapUnitView> {
+        if (!belongsToViewingCiv()) return emptyList()
+        return tileGroup.tileView.getVisibleUnits()
+            .filter { !it.isAirUnit() && it.isOwnedByViewer() }
+            .mapNotNull { it.tryGetMapUnitView() }
+    }
+
     private fun rebuild(isCityViewable: Boolean) {
         val selectedPlayer = foreignCityView.getViewingCiv()
 
@@ -146,6 +162,25 @@ class CityButton(val foreignCityView: ForeignCityView, private val tileGroup: Ti
         // Add City main table: pop, name, religion, construction, nation icon
         cityTable = CityTable(foreignCityView)
         add(cityTable).row()
+
+        // Separate touch targets for own ground units, independent of the city label.
+        // Keep original city/air-unit interactions intact; selecting these does not move or attack.
+        val garrison = if (isCityViewable) selectableGarrison() else emptyList()
+        if (garrison.isNotEmpty()) {
+            val unitButtons = Table()
+            for (unit in garrison) {
+                val icon = UnitIconGroup(unit, 34f)
+                val target = Table().apply {
+                    touchable = Touchable.enabled
+                    add(icon).center()
+                    onClickSuppressive {
+                        GUI.getWorldScreen().mapHolder.selectGarrisonUnit(unit)
+                    }
+                }
+                unitButtons.add(target).size(44f).pad(2f)
+            }
+            add(unitButtons).padTop(2f).row()
+        }
 
         // If city state - add influence bar
         if (foreignCityView.isCityState() && foreignCityView.civKnows(selectedPlayer)) {
